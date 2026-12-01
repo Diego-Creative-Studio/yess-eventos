@@ -19,9 +19,11 @@ import {
 	landingURL,
 	logisticsText,
 	quoteLocation,
+	requiresLocalConsultation,
 	type Landing,
 } from '@/lib/landings'
 import { buildDescription } from '@/utils/description'
+import { consultationLabel } from '@/lib/service-coverage'
 
 export function getStaticPaths() {
 	return getLandings().map((landing) => ({
@@ -41,22 +43,28 @@ type Pergunta = { pergunta: string; resposta: string }
 const where = inLocation(location)
 const heading = `${service.label} ${where}`
 const title = `${service.title} ${where} | YESS`
-const description = buildDescription(`${heading}: ${service.metaLead}.`, [
+const consultationOnly = requiresLocalConsultation(location)
+const quoteLabel = consultationOnly ? consultationLabel : 'Solicitar orçamento'
+const description = buildDescription(
+	`${heading}: ${service.metaLead}${consultationOnly ? '. Atendimento sob consulta' : ''}.`,
 	[
-		'Atendimento para feiras, congressos e eventos corporativos.',
-		'Feiras, congressos e eventos corporativos.',
+		[
+			'Atendimento para feiras, congressos e eventos corporativos.',
+			'Feiras, congressos e eventos corporativos.',
+		],
+		[consultationOnly ? 'Consulte a disponibilidade.' : 'Peça seu orçamento.'],
 	],
-	['Peça seu orçamento.'],
-])
+)
 const quote = quoteLocation(location)
 const hubName = hubNames[service.hub] ?? service.tag
 
-const coverageAnswer =
-	location.kind === 'interior' || location.kind === 'litoral'
-		? `Sim. Atendemos o interior e o litoral de São Paulo, e ${location.name} fica a cerca de ${location.distanceKm} km da capital. A montagem é programada com antecedência, considerando o deslocamento da equipe e dos equipamentos.`
+const coverageAnswer = consultationOnly
+	? `O atendimento ${where} é sob consulta. Informe a cidade, a data e os detalhes do evento para a equipe avaliar a disponibilidade e o deslocamento.`
+	: location.kind === 'interior'
+		? `Sim. Atendemos ${where} com entrega, montagem, operação técnica e desmontagem no local. Informe a data e o endereço para planejarmos o deslocamento.`
 		: location.kind === 'metropole'
 			? `Sim. ${location.name} é atendida pela mesma equipe que monta os eventos na capital, com entrega, montagem, operação técnica e desmontagem no local.`
-			: `Sim. Atendemos toda a capital, com ênfase nas zonas Sul, Oeste e Norte. Informe o endereço do evento ${where} para planejarmos a entrega e a montagem.`
+			: `Sim. Atendemos toda a capital, incluindo Centro e as zonas Norte, Sul, Leste e Oeste. Informe o endereço do evento ${where} para planejarmos a entrega e a montagem.`
 
 const perguntas: [Pergunta, Pergunta, Pergunta, Pergunta] = [
 	service.faq,
@@ -109,7 +117,7 @@ const faqSchema = {
 }
 ---
 
-<Layout {title} {description}>
+<Layout {title} {description} {consultationOnly}>
 	<ServiceSchema
 		name={heading}
 		{description}
@@ -136,10 +144,10 @@ const faqSchema = {
 		<SectionHeroServico
 			tituloDestaque={service.heroLabel ?? service.label}
 			titulo={where}
-			descricao={`${service.lead} Atendimento ${where} e região.`}
+			descricao={`${service.lead} Atendimento ${where}${consultationOnly ? ' sob consulta' : ''}.`}
 			imagem={service.image}
 			textoAlternativoImagem={`${service.imageAlt} ${where}`}
-			textoBotao="Solicitar orçamento"
+			textoBotao={quoteLabel}
 			linkBotao="#canais"
 		>
 			<Etiqueta
@@ -160,6 +168,7 @@ const faqSchema = {
 			textosLocal={[location.note, logisticsText(location)].filter((texto): texto is string =>
 				Boolean(texto),
 			)}
+			textoBotao={quoteLabel}
 			textoAluguel={aliasText(service, location)}
 			itens={service.equipment}
 			eventos={service.events}
@@ -168,7 +177,9 @@ const faqSchema = {
 		<SectionProcessoServico
 			etiqueta="Como trabalhamos"
 			titulo={`Do projeto à desmontagem ${where}`}
-			descricao={`Do primeiro contato à desmontagem, a mesma equipe cuida de ${service.short} ${where}.`}
+			descricao={consultationOnly
+				? `Após confirmar a disponibilidade, a mesma equipe cuida de ${service.short} ${where}, do projeto à desmontagem.`
+				: `Do primeiro contato à desmontagem, a mesma equipe cuida de ${service.short} ${where}.`}
 			{etapas}
 		/>
 

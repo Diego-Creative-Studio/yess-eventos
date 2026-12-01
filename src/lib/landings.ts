@@ -6,6 +6,7 @@ import {
 	type Location,
 	type Region,
 } from '@/data/landings/locations'
+import { isCoveredMunicipality } from '@/lib/service-coverage'
 
 export interface Landing {
 	slug: string
@@ -69,7 +70,14 @@ export const getService = (slug: string) => {
 export function quoteLocation(location: Location) {
 	if (location.kind === 'bairro' || location.kind === 'zona')
 		return { city: 'São Paulo', district: location.name }
+	// Alphaville abrange partes de Barueri e Santana de Parnaíba.
+	if (location.slug === 'alphaville') return { city: '', district: location.name }
 	return { city: location.name, district: '' }
+}
+
+export function requiresLocalConsultation(location: Location): boolean {
+	const { city } = quoteLocation(location)
+	return Boolean(city) && !isCoveredMunicipality(city)
 }
 
 /**
@@ -100,7 +108,7 @@ export function logisticsText(location: Location): string {
 
 	switch (location.kind) {
 		case 'capital':
-			return `Para eventos ${where}, informe o endereço, o horário liberado para montagem e as regras de carga e descarga do espaço. Atendemos toda a cidade, com ênfase nas zonas Sul, Oeste e Norte, e planejamos a entrega e a montagem conforme o trânsito e a janela de acesso do local.`
+			return `Para eventos ${where}, informe o endereço, o horário liberado para montagem e as regras de carga e descarga do espaço. Atendemos o Centro e as zonas Norte, Sul, Leste e Oeste, e planejamos a entrega e a montagem conforme o trânsito e a janela de acesso do local.`
 		case 'zona': {
 			const region = location.region!
 			const subs = [...new Set(regionNeighbors(location).map((item) => item.subprefeitura!))]
@@ -124,7 +132,10 @@ export function logisticsText(location: Location): string {
 		case 'interior':
 		case 'litoral': {
 			const access = location.road ? `, com acesso ${location.road}` : ''
-			return `${location.name} fica ${location.area}, a cerca de ${location.distanceKm} km da capital${access}. Atendemos a capital, o interior e o litoral de São Paulo: para eventos fora da capital, a montagem é programada com antecedência, considerando o deslocamento da equipe e dos equipamentos e, quando necessário, montagem no dia anterior.`
+			const availability = requiresLocalConsultation(location)
+				? 'O atendimento é sob consulta. Informe a data e o endereço para a equipe avaliar o deslocamento e a janela de montagem.'
+				: 'Envie a data e o endereço do evento para planejarmos o deslocamento da equipe, a entrega dos equipamentos e a montagem.'
+			return `${location.name} fica ${location.area}, a cerca de ${location.distanceKm} km da capital${access}. ${availability}`
 		}
 	}
 }
@@ -135,6 +146,12 @@ export function logisticsText(location: Location): string {
  */
 export function aliasText(service: LandingService, location: Location): string {
 	const [first, second] = service.aliases
+	if (requiresLocalConsultation(location)) {
+		const logistics = service.rental
+			? 'Quando confirmado, o serviço inclui entrega, instalação e acompanhamento técnico no local.'
+			: 'Quando confirmado, o serviço é feito pela equipe da YESS, do planejamento à desmontagem.'
+		return `Se você procura ${first} ou ${second} ${inLocation(location)}, consulte a disponibilidade da equipe para a data do evento. ${logistics}`
+	}
 	if (!service.rental)
 		return `Também atendemos quem procura ${first} ou ${second} ${inLocation(location)}: o serviço é feito pela equipe da YESS, integrado ao som, à luz e ao vídeo do evento, do planejamento à desmontagem.`
 	return `Se você procura ${first} ou ${second} ${inLocation(location)}, vale saber como a YESS trabalha: não somos uma locadora e não há retirada de equipamento. Nós montamos o seu evento: os equipamentos são entregues, instalados e acompanhados por um técnico da nossa equipe, do projeto à desmontagem.`
@@ -143,6 +160,12 @@ export function aliasText(service: LandingService, location: Location): string {
 /** Pergunta da FAQ montada sobre o alias principal do serviço. */
 export function aliasFaq(service: LandingService, location: Location) {
 	const pergunta = `Vocês fazem ${service.aliases[0]} ${inLocation(location)}?`
+	if (requiresLocalConsultation(location))
+		return {
+			pergunta,
+			resposta:
+				'Sob consulta. Envie a data e o endereço do evento para a equipe avaliar a disponibilidade e a logística.',
+		}
 	if (!service.rental)
 		return {
 			pergunta,

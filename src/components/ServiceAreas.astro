@@ -3,7 +3,13 @@ import { Image } from 'astro:assets'
 import Icon from '@/components/Icon.astro'
 import LightHalo from '@/components/LightHalo.astro'
 import { locationGroups, locations } from '@/data/landings/locations'
-import { getService, inLocation, isPublished, landingURL } from '@/lib/landings'
+import {
+	getService,
+	inLocation,
+	isPublished,
+	landingURL,
+	requiresLocalConsultation,
+} from '@/lib/landings'
 
 interface Props {
 	/** Slug do serviço em `src/data/landings/services.ts`. */
@@ -44,6 +50,7 @@ const groups = locationGroups
 		return {
 			title: group.title,
 			items,
+			consultationCount: items.filter(requiresLocalConsultation).length,
 			current,
 			open: openByDefault.includes(group.title) || current,
 		}
@@ -62,7 +69,7 @@ const headingId = `regioes-${service.slug}`
 const destaques = [
 	{ icone: 'montagem', texto: 'Montagem no local do evento' },
 	{ icone: 'estrutura', texto: 'Do projeto à desmontagem' },
-	{ icone: 'equipe', texto: 'Atendimento direto' },
+	{ icone: 'equipe', texto: 'Equipe técnica' },
 ] as const
 
 /** Remove acentos e caixa para a busca. */
@@ -104,8 +111,8 @@ const normalize = (text: string) => text.normalize('NFD').replace(/[̀-ͯ]/g, ''
 					<span class="block text-primary">{highlight ?? 'regiões atendidas'}</span>
 				</h2>
 				<p class="mt-4 text-base text-text-secondary lg:text-lg">
-					A YESS planeja, entrega, monta e opera a estrutura no local do evento, na capital, na
-					Grande São Paulo e no interior. Escolha a região para ver como funciona o atendimento.
+					Atendimento direto em toda a capital, em Guarulhos e nos demais municípios do DDD 11.
+					Eventos em outras cidades ficam <strong class="text-warm">sob consulta</strong>.
 				</p>
 			</div>
 
@@ -119,7 +126,7 @@ const normalize = (text: string) => text.normalize('NFD').replace(/[̀-ͯ]/g, ''
 					<span class="text-left">
 						<span class="block font-title text-4xl leading-10 font-bold text-primary">{total}</span>
 						<span class="block text-sm font-semibold text-foreground">
-							{hasNeighborhoodPages ? 'localidades atendidas' : 'cidades e regiões'}
+							{hasNeighborhoodPages ? 'localidades listadas' : 'cidades e regiões'}
 						</span>
 						{
 							!hasNeighborhoodPages && (
@@ -180,9 +187,9 @@ const normalize = (text: string) => text.normalize('NFD').replace(/[̀-ͯ]/g, ''
 			hidden
 			class="relative z-10 mt-4 rounded-small border border-stroke bg-surface/70 p-4 text-center text-sm text-text-secondary"
 		>
-			Não encontrou sua região? A YESS também atende outras localidades sob consulta.
+			Não encontrou sua região? Envie os dados do evento para consultar a disponibilidade.
 			<a href="/contato/#canais" class="font-semibold text-primary hover:underline"
-				>Solicite um orçamento</a
+				>Consultar disponibilidade</a
 			>.
 		</p>
 
@@ -211,6 +218,13 @@ const normalize = (text: string) => text.normalize('NFD').replace(/[̀-ͯ]/g, ''
 							</span>
 							<span class="flex-1 font-title text-lg font-semibold text-foreground">
 								{group.title}
+								{group.consultationCount > 0 && (
+									<span class="block font-sans text-xs font-semibold text-warm">
+										{group.consultationCount === group.items.length
+											? 'Sob consulta'
+											: 'Algumas cidades sob consulta'}
+									</span>
+								)}
 							</span>
 							<span class="rounded-full border border-primary/40 bg-background/70 px-2.5 py-1 text-xs text-text-secondary">
 								{group.items.length} {group.items.length === 1 ? 'local' : 'locais'}
@@ -228,6 +242,9 @@ const normalize = (text: string) => text.normalize('NFD').replace(/[̀-ͯ]/g, ''
 											class="inline-block rounded-full bg-primary-dark px-3 py-1.5 text-sm font-semibold text-white"
 										>
 											{location.name}
+											{requiresLocalConsultation(location) && (
+												<span class="ml-2 text-xs font-semibold text-warm">Sob consulta</span>
+											)}
 										</span>
 									) : (
 										<a
@@ -236,6 +253,9 @@ const normalize = (text: string) => text.normalize('NFD').replace(/[̀-ͯ]/g, ''
 											class="inline-block rounded-full border border-stroke bg-background/40 px-3 py-1.5 text-sm text-text-secondary transition-colors hover:border-primary hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary"
 										>
 											{location.name}
+											{requiresLocalConsultation(location) && (
+												<span class="ml-2 text-xs font-semibold text-warm">Sob consulta</span>
+											)}
 										</a>
 									)}
 								</li>

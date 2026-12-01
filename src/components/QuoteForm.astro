@@ -3,6 +3,12 @@ import Button from '@/components/Button.astro'
 import LightHalo from '@/components/LightHalo.astro'
 import { quoteAudience, quoteEquipmentOptions, quoteServices } from '@/data/event-equipment'
 import site from '@/data/site.json'
+import {
+	consultationLabel,
+	coverageNotice,
+	coveredMunicipalities,
+	isCoveredMunicipality,
+} from '@/lib/service-coverage'
 interface Props {
 	service?: string | string[]
 	city?: string
@@ -20,6 +26,8 @@ const selected = new Set(
 		.map((item) => item.value),
 )
 const local = [district, city].filter(Boolean).join(', ')
+const hasDirectCoverage = isCoveredMunicipality(city)
+const needsConsultation = Boolean(city) && !hasDirectCoverage
 // Configure a validated form receiver and the confirmed business phone before launch.
 const endpoint = 'https://formsubmit.co/7b0762b6deb6e6a6f8a56ac6d7b19116'
 // Endereço público de recepção, não uma credencial. Validar os dados no Make.
@@ -67,6 +75,15 @@ const labelClass = 'block text-sm font-semibold text-text-secondary'
 			<p class="mt-4 text-base text-muted lg:text-lg">
 				Produção e montagem audiovisual com entrega, instalação e acompanhamento técnico. Não
 				trabalhamos com retirada pelo cliente.
+			</p>
+			<p class="mt-2 text-sm text-text-secondary">
+				Atendimento direto na capital e nos demais municípios do DDD 11. Outras cidades sob
+				consulta.
+				{
+					whatsappUrl &&
+						!city &&
+						' Informe a cidade do evento para ver se o WhatsApp direto está disponível.'
+				}
 			</p>
 		</div>
 		<form
@@ -138,17 +155,37 @@ const labelClass = 'block text-sm font-semibold text-text-secondary'
 						{quoteAudience.map((faixa) => <option>{faixa}</option>)}
 					</select></label
 				>
-				<label class={labelClass}
-					>Local do evento<input
-						class={fieldClass}
-						name="location"
-						value={local}
-						required
-						maxlength="160"
-						placeholder="Cidade, bairro ou espaço"
-					/></label
-				>
+				<div>
+					<label class={labelClass}>
+						Município do evento
+						<input
+							class={fieldClass}
+							name="location"
+							value={city}
+							required
+							maxlength="160"
+							list="quote-municipalities"
+							aria-describedby="quote-coverage"
+							placeholder="Ex.: Guarulhos"
+						/>
+					</label>
+					<datalist id="quote-municipalities">
+						{coveredMunicipalities.map((municipality) => <option value={municipality} />)}
+					</datalist>
+					<p
+						id="quote-coverage"
+						data-quote-coverage
+						role="status"
+						class="mt-2 text-sm text-text-secondary"
+					>
+						{needsConsultation ? coverageNotice : ''}
+					</p>
+				</div>
 			</div>
+			<label class={labelClass}>
+				Bairro ou espaço do evento (opcional)
+				<input class={fieldClass} name="event_venue" value={district} maxlength="160" />
+			</label>
 			<fieldset data-quote-services>
 				<legend class="text-sm font-semibold text-text-secondary">
 					O que você precisa? <span class="font-normal text-muted">Marque uma ou mais opções.</span>
@@ -195,22 +232,9 @@ const labelClass = 'block text-sm font-semibold text-text-secondary'
 			<div
 				class="rounded-small border border-primary/30 bg-primary/10 p-5 text-sm leading-6 text-text-secondary"
 			>
-				<p class="font-semibold text-foreground">Duas formas de enviar:</p>
-				<ul class="mt-2 list-disc space-y-1 pl-5 marker:text-primary">
-					<li>
-						<strong class="text-foreground">Solicitar orçamento:</strong> envie o formulário e a equipe
-						da YESS entra em contato com você.
-					</li>
-					{
-						whatsappUrl && (
-							<li>
-								<strong class="text-foreground">WhatsApp:</strong> para algo mais rápido, use o
-								botão abaixo. O que você preencher aqui (opções, data, público e local) já vai junto
-								na mensagem.
-							</li>
-						)
-					}
-				</ul>
+				<p class="font-semibold text-foreground"
+					>Envie o formulário e a equipe da YESS entra em contato.</p
+				>
 				<p class="mt-2 text-muted">
 					Os dados serão utilizados apenas para responder ao seu pedido de orçamento. Saiba como
 					funciona o tratamento na
@@ -234,7 +258,8 @@ const labelClass = 'block text-sm font-semibold text-text-secondary'
 			}
 			<Button
 				id="whatsapp"
-				label="Solicitar orçamento"
+				label={needsConsultation ? consultationLabel : 'Solicitar orçamento'}
+				data-quote-submit
 				type="submit"
 				disabled={!endpoint}
 				arrow
@@ -244,37 +269,44 @@ const labelClass = 'block text-sm font-semibold text-text-secondary'
 		</form>
 		{
 			whatsappUrl && (
-				<div class="relative z-10 mt-8 flex flex-col items-center gap-5 border-t border-white/15 pt-8 text-center md:flex-row md:justify-between md:text-left">
-					<div>
-						<p class="font-title text-lg font-semibold text-foreground">Prefere falar direto?</p>
-						<p class="mt-1 text-sm text-muted">
-							Chame a equipe no WhatsApp. As opções que você marcou acima já vão na mensagem.
-						</p>
+				<div data-quote-whatsapp-block hidden={!hasDirectCoverage}>
+					<div class="relative z-10 mt-8 flex flex-col items-center gap-5 border-t border-white/15 pt-8 text-center md:flex-row md:justify-between md:text-left">
+						<div>
+							<p class="font-title text-lg font-semibold text-foreground">Prefere falar direto?</p>
+							<p class="mt-1 text-sm text-muted">
+								Chame a equipe no WhatsApp. As opções que você marcou acima já vão na mensagem.
+							</p>
+						</div>
+						<Button
+							label="Falar pelo WhatsApp"
+							href={hasDirectCoverage ? whatsappUrl : '#canais'}
+							data-quote-whatsapp={whatsapp}
+							data-whatsapp-position="formulario"
+							target="_blank"
+							rel="noopener noreferrer"
+							variant="whatsapp"
+							icon="whatsapp"
+							iconPosition="left"
+							animation="shine"
+							class="w-full shrink-0 md:w-auto"
+						/>
 					</div>
-					<Button
-						label="Falar pelo WhatsApp"
-						href={whatsappUrl}
-						data-quote-whatsapp={whatsapp}
-						data-whatsapp-position="formulario"
-						target="_blank"
-						rel="noopener noreferrer"
-						variant="whatsapp"
-						icon="whatsapp"
-						iconPosition="left"
-						animation="shine"
-						class="w-full shrink-0 md:w-auto"
-					/>
 				</div>
 			)
 		}
 	</div>
 </section>
 <script>
+	import { consultationLabel, coverageNotice, isCoveredMunicipality } from '@/lib/service-coverage'
+
 	document.querySelectorAll<HTMLFormElement>('[data-quote-form]').forEach((form) => {
 		const params = new URLSearchParams(window.location.search)
 		const location = form.querySelector<HTMLInputElement>('input[name="location"]')
-		const fromUrl = [params.get('district'), params.get('city')].filter(Boolean).join(', ')
-		if (location && fromUrl) location.value = fromUrl.slice(0, 160)
+		const venue = form.querySelector<HTMLInputElement>('input[name="event_venue"]')
+		const cityFromUrl = params.get('city')?.trim()
+		const districtFromUrl = params.get('district')?.trim()
+		if (location && cityFromUrl) location.value = cityFromUrl.slice(0, 160)
+		if (venue && districtFromUrl) venue.value = districtFromUrl.slice(0, 160)
 
 		const boxes = [...form.querySelectorAll<HTMLInputElement>('input[name="services"]')]
 		// O FormSubmit pode manter só o último campo com o mesmo nome.
@@ -301,29 +333,46 @@ const labelClass = 'block text-sm font-semibold text-text-secondary'
 		}
 
 		// O link do WhatsApp leva o que a pessoa já preencheu no formulário.
-		const whatsappLink = form
+		const whatsappBlock = form
 			.closest('section')
-			?.querySelector<HTMLAnchorElement>('[data-quote-whatsapp]')
+			?.querySelector<HTMLElement>('[data-quote-whatsapp-block]')
+		const whatsappLink = whatsappBlock?.querySelector<HTMLAnchorElement>('[data-quote-whatsapp]')
+		const coverage = form.querySelector<HTMLElement>('[data-quote-coverage]')
+		const submitLabel = form.querySelector<HTMLElement>('[data-quote-submit] span')
 		const field = (name: string) =>
 			form.querySelector<HTMLInputElement | HTMLSelectElement>(`[name="${name}"]`)?.value.trim() ??
 			''
-		const updateWhatsapp = () => {
-			if (!whatsappLink) return
+		const updateContactOptions = () => {
+			const city = location?.value.trim() ?? ''
+			const hasDirectCoverage = isCoveredMunicipality(city)
+			const needsConsultation = Boolean(city) && !hasDirectCoverage
+			const notice = needsConsultation ? coverageNotice : ''
+			if (coverage && coverage.textContent !== notice) coverage.textContent = notice
+			const label = needsConsultation ? consultationLabel : 'Solicitar orçamento'
+			if (submitLabel && submitLabel.textContent !== label) submitLabel.textContent = label
+
+			if (!whatsappBlock || !whatsappLink) return
+			whatsappBlock.hidden = !hasDirectCoverage
+			if (!hasDirectCoverage) {
+				whatsappLink.setAttribute('href', '#canais')
+				return
+			}
 			const softLower = (text: string) =>
 				/^\p{Lu}\p{Ll}/u.test(text) ? text[0].toLowerCase() + text.slice(1) : text
 			const needs = boxes.filter((box) => box.checked).map((box) => softLower(box.value))
 			const [year, month, day] = field('date').split('-')
 			const parts = ['Olá! Quero um orçamento para um evento']
 			if (needs.length) parts.push(` (${needs.join(', ')})`)
-			if (field('location')) parts.push(` em ${field('location')}`)
+			const local = [venue?.value.trim(), city].filter(Boolean).join(', ')
+			if (local) parts.push(` em ${local}`)
 			if (day) parts.push(`, no dia ${day}/${month}/${year}`)
 			if (field('audience')) parts.push(`, para ${field('audience').toLowerCase()}`)
 			parts.push('.')
 			whatsappLink.href = `https://wa.me/${whatsappLink.dataset.quoteWhatsapp}?text=${encodeURIComponent(parts.join(''))}`
 		}
-		form.addEventListener('input', updateWhatsapp)
-		form.addEventListener('change', updateWhatsapp)
-		updateWhatsapp()
+		form.addEventListener('input', updateContactOptions)
+		form.addEventListener('change', updateContactOptions)
+		updateContactOptions()
 
 		const error = form.querySelector<HTMLElement>('[data-quote-services-error]')
 		boxes.forEach((box) =>

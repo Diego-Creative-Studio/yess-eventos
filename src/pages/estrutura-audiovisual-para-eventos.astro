@@ -85,10 +85,10 @@ const equipamentosEvento = [
 ]
 
 const regioesAtendidas = [
-	{ titulo: 'Capital', texto: 'Ênfase nas zonas Sul, Oeste e Norte.' },
+	{ titulo: 'Capital', texto: 'Centro e zonas Norte, Sul, Leste e Oeste.' },
 	{ titulo: 'Guarulhos', texto: 'Uma das áreas de maior atuação.' },
-	{ titulo: 'Grande São Paulo', texto: 'ABC, Alphaville, Osasco e região.' },
-	{ titulo: 'Interior e litoral', texto: 'Montagem programada com antecedência.' },
+	{ titulo: 'Demais cidades do DDD 11', texto: 'ABC, Osasco, Jundiaí, Itu e outros municípios.' },
+	{ titulo: 'Fora do DDD 11', texto: 'Atendimento sob consulta, conforme a data e a logística.' },
 ]
 
 const baseURL = new URL('/', Astro.site ?? Astro.url.origin)
@@ -127,14 +127,14 @@ const schema = {
 
 <Layout
 	title="Estrutura Audiovisual para Eventos | YESS"
-	description="Painel de LED, som, iluminação, TVs, projetores e estruturas em São Paulo capital e interior, com entrega, instalação e acompanhamento técnico."
+	description="Painel de LED, som, iluminação, TVs, projetores e estruturas na capital e nos demais municípios do DDD 11. Outras cidades sob consulta."
 >
 	<main id="conteudo" class="overflow-hidden">
 		<script is:inline type="application/ld+json" set:html={JSON.stringify(schema)} />
 		<SectionHeroServico
 			tituloDestaque='Estrutura <br class="hidden xl:block"/>audiovisual <br class="hidden xl:block"/>para eventos.'
 			titulo='Do projeto <br class="hidden xl:block"/>à desmontagem.'
-			descricao="Painéis de LED, som, iluminação, TVs, projetores e estruturas em São Paulo capital e interior. Produção e montagem audiovisual com entrega, instalação e acompanhamento técnico, sem retirada pelo cliente."
+			descricao="Painéis de LED, som, iluminação, TVs, projetores e estruturas na capital e nos demais municípios do DDD 11. Entrega, instalação e acompanhamento técnico, sem retirada pelo cliente. Outras cidades sob consulta."
 			imagem={imagemHero}
 			textoAlternativoImagem="Palco de evento com painel de LED e estrutura audiovisual"
 			etapas={[
@@ -353,11 +353,11 @@ const schema = {
 				<div data-animate="fade-left" class="relative z-10 text-center lg:text-left">
 					<p class="text-sm font-semibold text-primary uppercase">Área de atendimento</p>
 					<h2 id="atendimento" data-motion-title class="mt-2 text-3xl text-foreground lg:text-4xl">
-						Atendimento em São Paulo: capital e interior
+						Área de atendimento em São Paulo
 					</h2>
 					<p class="mt-4 text-base text-muted lg:text-lg">
-						Atendemos a capital e o interior de São Paulo, incluindo Guarulhos, com ênfase nas zonas
-						Sul, Oeste e Norte da capital. O orçamento considera os equipamentos, o local, os
+						Atendemos toda a capital, Guarulhos e os demais municípios do DDD 11. Para outras
+						cidades, consulte a disponibilidade. O orçamento considera os equipamentos, o local, os
 						acessos para montagem, a programação e a equipe técnica necessária.
 					</p>
 					<p class="mt-4 text-base text-muted lg:text-lg">

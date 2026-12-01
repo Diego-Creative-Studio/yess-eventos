@@ -20,6 +20,7 @@ interface Props {
 	type?: string
 	noindex?: boolean
 	headerClass?: string
+	consultationOnly?: boolean
 	footerTheme?: 'default' | 'dark'
 	animationDefault?: AnimationName
 	animationDuration?: number
@@ -34,6 +35,7 @@ const {
 	type,
 	noindex,
 	headerClass,
+	consultationOnly = false,
 	footerTheme = 'default',
 	animationDefault = 'fade',
 	animationDuration = 1,
@@ -89,9 +91,9 @@ const {
 		>
 			Pular para o conteúdo
 		</a>
-		<Header class={headerClass} />
+		<Header class={headerClass} {consultationOnly} />
 		<slot />
-		<Footer theme={footerTheme} />
+		<Footer theme={footerTheme} {consultationOnly} />
 		{(privacy.trackingEnabled || import.meta.env.DEV) && <CookieConsent />}
 		<script>
 			import '@/scripts/whatsapp-tracking'

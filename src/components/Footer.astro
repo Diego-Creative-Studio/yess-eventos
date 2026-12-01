@@ -5,10 +5,12 @@ import LightHalo from '@/components/LightHalo.astro'
 import site from '@/data/site.json'
 import { Image } from 'astro:assets'
 import logoYess from '@/assets/logo-yess.svg'
+import { consultationLabel } from '@/lib/service-coverage'
 interface Props {
 	theme?: 'default' | 'dark'
+	consultationOnly?: boolean
 }
-const { theme = 'default' } = Astro.props
+const { theme = 'default', consultationOnly = false } = Astro.props
 const whatsapp = (import.meta.env.PUBLIC_WHATSAPP_NUMBER || site.whatsapp || '').replace(/\D/g, '')
 const whatsappUrl = whatsapp
 	? `https://wa.me/${whatsapp}?text=${encodeURIComponent('Olá! Quero um orçamento para um evento.')}`
@@ -154,20 +156,30 @@ const hasCnpj =
 
 			<div class="flex flex-col items-center gap-2.5 min-[420px]:items-start xl:w-62.5">
 				<h2 class="text-xl leading-7 font-semibold text-foreground">Contato</h2>
+				<p class="text-sm text-muted">
+					{consultationOnly
+						? 'Atendimento nesta cidade sob consulta.'
+						: 'Eventos fora do DDD 11 ficam sob consulta pelo formulário.'}
+				</p>
+				{
+					!consultationOnly && (
+						<a
+							href={whatsappUrl}
+							data-whatsapp-position="rodape"
+							target={whatsapp ? '_blank' : undefined}
+							rel={whatsapp ? 'noopener noreferrer' : undefined}
+							class="inline-flex min-h-10.5 items-center gap-2.5 rounded-small border-2 border-stroke bg-surface-alt px-3 py-2.5 font-title text-sm font-semibold text-foreground transition-colors hover:border-primary"
+						>
+							<Icon name="whatsapp" class="size-5" /> WhatsApp ↗
+						</a>
+					)
+				}
 				<a
-					href={whatsappUrl}
-					data-whatsapp-position="rodape"
-					target={whatsapp ? '_blank' : undefined}
-					rel={whatsapp ? 'noopener noreferrer' : undefined}
+					href={consultationOnly ? '#canais' : '/contato/#canais'}
 					class="inline-flex min-h-10.5 items-center gap-2.5 rounded-small border-2 border-stroke bg-surface-alt px-3 py-2.5 font-title text-sm font-semibold text-foreground transition-colors hover:border-primary"
 				>
-					<Icon name="whatsapp" class="size-5" /> WhatsApp ↗
-				</a>
-				<a
-					href="/contato/#canais"
-					class="inline-flex min-h-10.5 items-center gap-2.5 rounded-small border-2 border-stroke bg-surface-alt px-3 py-2.5 font-title text-sm font-semibold text-foreground transition-colors hover:border-primary"
-				>
-					<Icon name="email" class="size-5" /> E-mail ↗
+					<Icon name="email" class="size-5" />
+					{consultationOnly ? consultationLabel : 'E-mail ↗'}
 				</a>
 				<a
 					href={site.instagram}
@@ -190,7 +202,7 @@ const hasCnpj =
 					class="flex items-center justify-center gap-2 text-text-secondary min-[420px]:justify-start"
 				>
 					<span class="size-2 shrink-0 rounded-full bg-primary"></span>
-					Atendimento direto • Resposta humana
+					Resposta da equipe YESS
 				</p>
 				<p class="text-muted normal-case">
 					© {new Date().getFullYear()}{' '}

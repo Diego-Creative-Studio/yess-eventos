@@ -14,6 +14,7 @@ interface Props {
 	itens: string[]
 	eventos: string[]
 	linkOrcamento?: string
+	textoBotao?: string
 }
 
 const {
@@ -26,6 +27,7 @@ const {
 	itens,
 	eventos,
 	linkOrcamento = '#canais',
+	textoBotao = 'Solicitar orçamento',
 } = Astro.props
 ---
 
@@ -120,7 +122,7 @@ const {
 
 			<Button
 				href={linkOrcamento}
-				label="Solicitar orçamento"
+				label={textoBotao}
 				variant="primary"
 				arrow
 				animation="shine"

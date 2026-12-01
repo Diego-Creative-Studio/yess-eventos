@@ -3,11 +3,13 @@ import { Image } from 'astro:assets'
 
 import Button from '@/components/Button.astro'
 import Icon from '@/components/Icon.astro'
+import { consultationLabel } from '@/lib/service-coverage'
 
 import logoYess from '@/assets/logo-yess.svg'
 
 interface Props {
 	class?: string
+	consultationOnly?: boolean
 }
 
 interface NavigationItem {
@@ -19,7 +21,9 @@ interface ServiceItem extends NavigationItem {
 	description: string
 }
 
-const { class: className } = Astro.props
+const { class: className, consultationOnly = false } = Astro.props
+const quoteHref = consultationOnly ? '#canais' : '/contato/#canais'
+const quoteLabel = consultationOnly ? consultationLabel : 'Solicitar orçamento'
 
 const navigationBeforeServices: NavigationItem[] = [{ label: 'Início', href: '/' }]
 
@@ -214,8 +218,8 @@ const isServicePage = services.some((service) => isCurrent(service.href))
 				}
 
 				<Button
-					label="Solicitar orçamento"
-					href="/contato/#canais"
+					label={quoteLabel}
+					href={quoteHref}
 					variant="primary"
 					class="ml-2 w-full shadow-lg/20 md:w-auto lg:!min-h-12 lg:!px-5 lg:!py-3"
 					animation="shine"
@@ -343,8 +347,8 @@ const isServicePage = services.some((service) => isCurrent(service.href))
 			</nav>
 
 			<Button
-				label="Solicitar orçamento"
-				href="/contato/#canais"
+				label={quoteLabel}
+				href={quoteHref}
 				variant="primary"
 				class="mt-5 w-full shadow-xl/25"
 				animation="shine"
