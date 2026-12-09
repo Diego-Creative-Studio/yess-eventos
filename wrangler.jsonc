@@ -1,9 +1,13 @@
 {
 	"$schema": "node_modules/wrangler/config-schema.json",
-	"name": "yess-eventos",
+	"name": "website",
+	"account_id": "1fecd390f0753ab041e740c0d88d1d29",
 	"compatibility_date": "2026-09-04",
+	"main": "src/worker.ts",
 	"assets": {
 		"directory": "./dist",
+		"binding": "ASSETS",
 		"not_found_handling": "404-page",
+		"run_worker_first": ["/api/orcamento"],
 	},
 }

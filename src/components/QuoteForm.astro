@@ -28,13 +28,9 @@ const selected = new Set(
 const local = [district, city].filter(Boolean).join(', ')
 const hasDirectCoverage = isCoveredMunicipality(city)
 const needsConsultation = Boolean(city) && !hasDirectCoverage
-// Configure a validated form receiver and the confirmed business phone before launch.
-const endpoint = 'https://formsubmit.co/536277e4eb0b9b2279e9ad8eb4b726cf'
-// Endereço público de recepção, não uma credencial. Validar os dados no Make.
-// No servidor de desenvolvimento, não encaminhar pedidos à automação.
-const leadWebhook = import.meta.env.PROD
-	? 'https://hook.us2.make.com/c1i04swhs1t0vcgdotlvg4w1syry265m'
-	: ''
+const turnstileSiteKey =
+	import.meta.env.PUBLIC_QUOTE_TURNSTILE_SITE_KEY ||
+	(import.meta.env.PROD ? '0x4AAAAAAGoObBsJGDIkK30l' : '')
 // Número com DDI e DDD, só dígitos (ex.: 5511999999999). Edite em src/data/site.json.
 const whatsapp = (import.meta.env.PUBLIC_WHATSAPP_NUMBER || site.whatsapp || '').replace(/\D/g, '')
 // Mensagem já começa com o contexto da página (serviço e local).
@@ -87,16 +83,14 @@ const labelClass = 'block text-sm font-semibold text-text-secondary'
 			</p>
 		</div>
 		<form
-			action={endpoint || undefined}
+			action="/api/orcamento"
 			method="post"
 			data-quote-form
-			data-ready={Boolean(endpoint)}
 			class="relative z-10 mt-8 space-y-6"
 		>
-			{leadWebhook && <input type="hidden" name="_webhook" value={leadWebhook} />}
 			<!-- Somente o caminho: não enviar parâmetros da URL, que podem conter dados pessoais. -->
 			<input type="hidden" name="source_page" value={Astro.url.pathname} />
-			<!-- Armadilha anti-spam: invisível para pessoas; robôs preenchem e o FormSubmit descarta. -->
+			<!-- O Worker rejeita solicitações com este campo anti-spam preenchido. -->
 			<input
 				type="text"
 				name="_honey"
@@ -237,7 +231,7 @@ const labelClass = 'block text-sm font-semibold text-text-secondary'
 				>
 				<p class="mt-2 text-muted">
 					Os dados serão utilizados apenas para responder ao seu pedido de orçamento. Saiba como
-					funciona o tratamento na
+					funciona o tratamento na{' '}
 					<a
 						href="/privacidade/"
 						class="text-foreground underline underline-offset-4 hover:text-primary"
@@ -246,14 +240,24 @@ const labelClass = 'block text-sm font-semibold text-text-secondary'
 				</p>
 			</div>
 			{
-				!endpoint && (
+				!turnstileSiteKey && (
 					<p
 						role="status"
 						class="rounded-small border border-warm/40 bg-warm/10 p-4 text-sm text-text-secondary"
 					>
-						O envio do formulário ainda está em configuração. Nenhum pedido será enviado nesta
-						prévia.
+						Prévia local. O envio de pedidos está desativado neste ambiente.
 					</p>
+				)
+			}
+			{
+				turnstileSiteKey && (
+					<div
+						class="cf-turnstile"
+						data-sitekey={turnstileSiteKey}
+						data-action="quote"
+						data-appearance="interaction-only"
+						data-size="flexible"
+					/>
 				)
 			}
 			<Button
@@ -261,11 +265,12 @@ const labelClass = 'block text-sm font-semibold text-text-secondary'
 				label={needsConsultation ? consultationLabel : 'Solicitar orçamento'}
 				data-quote-submit
 				type="submit"
-				disabled={!endpoint}
+				disabled={!turnstileSiteKey}
 				arrow
 				animation="shine"
 				class="w-full cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 md:w-auto"
 			/>
+			<p data-quote-status role="status" class="text-sm text-foreground empty:hidden"></p>
 		</form>
 		{
 			whatsappUrl && (
@@ -296,6 +301,11 @@ const labelClass = 'block text-sm font-semibold text-text-secondary'
 		}
 	</div>
 </section>
+{
+	turnstileSiteKey && (
+		<script is:inline src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer />
+	)
+}
 <script>
 	import { consultationLabel, coverageNotice, isCoveredMunicipality } from '@/lib/service-coverage'
 
@@ -309,8 +319,7 @@ const labelClass = 'block text-sm font-semibold text-text-secondary'
 		if (venue && districtFromUrl) venue.value = districtFromUrl.slice(0, 160)
 
 		const boxes = [...form.querySelectorAll<HTMLInputElement>('input[name="services"]')]
-		// O FormSubmit pode manter só o último campo com o mesmo nome.
-		// Consolida as escolhas no POST nativo sem alterar os checkboxes da tela.
+		// Envia todos os serviços escolhidos em um único campo.
 		form.addEventListener('formdata', (event) => {
 			const services = event.formData
 				.getAll('services')
@@ -380,14 +389,68 @@ const labelClass = 'block text-sm font-semibold text-text-secondary'
 				if (error && boxes.some((b) => b.checked)) error.hidden = true
 			}),
 		)
-		form.addEventListener('submit', (event) => {
+		const submitButton = form.querySelector<HTMLButtonElement>('[data-quote-submit]')
+		const status = form.querySelector<HTMLElement>('[data-quote-status]')
+		const challenge = form.querySelector<HTMLElement>('.cf-turnstile')
+		let sending = false
+		form.addEventListener('submit', async (event) => {
+			event.preventDefault()
+			if (sending || !challenge || !submitButton || !status) return
+			status.textContent = ''
 			if (!boxes.some((box) => box.checked)) {
-				event.preventDefault()
 				if (error) error.hidden = false
 				boxes[0]?.focus()
 				return
 			}
-			if (form.dataset.ready !== 'true') event.preventDefault()
+			sending = true
+			submitButton.disabled = true
+			status.textContent = 'Enviando seu pedido…'
+			let challengeSubmitted = false
+
+			try {
+				const body = new URLSearchParams()
+				for (const [name, value] of new FormData(form)) {
+					if (typeof value === 'string') body.append(name, value)
+				}
+
+				if (!body.get('cf-turnstile-response')) {
+					status.textContent = 'Aguarde a verificação de segurança e tente enviar novamente.'
+					return
+				}
+
+				challengeSubmitted = true
+				const response = await fetch(form.action, {
+					method: 'POST',
+					headers: { Accept: 'application/json' },
+					body,
+					signal: AbortSignal.timeout(25000),
+				})
+				const result = await response.json()
+				if (!response.ok || result?.success !== true) {
+					if (typeof result?.message === 'string') {
+						status.textContent = result.message
+						return
+					}
+					throw new Error('Envio não confirmado')
+				}
+
+				form.reset()
+				updateContactOptions()
+				status.textContent = 'Pedido enviado! A equipe da YESS vai entrar em contato.'
+			} catch {
+				status.textContent = 'Não foi possível confirmar o envio. Tente novamente em instantes.'
+			} finally {
+				sending = false
+				submitButton.disabled = false
+				if (challengeSubmitted) {
+					const turnstile = (
+						window as Window & {
+							turnstile?: { reset: (widget: HTMLElement) => void }
+						}
+					).turnstile
+					turnstile?.reset(challenge)
+				}
+			}
 		})
 	})
 </script>

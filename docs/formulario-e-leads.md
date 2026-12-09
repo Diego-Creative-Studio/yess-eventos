@@ -1,5 +1,20 @@
 # Formulário e controle de contatos
 
+## Fluxo com Cloudflare Turnstile
+
+O formulário envia o pedido para `POST /api/orcamento`. O Worker `website` valida
+os campos e o token do Turnstile antes de chamar o webhook do cenário
+[YESS - Pedidos de orçamento (Turnstile)](https://us2.make.com/3530931/scenarios/7379712).
+O cenário grava na planilha Yess Eventos, envia pelo Gmail para
+`contato@yessproducoes.com.br` e então confirma o envio ao Worker.
+
+Configure `TURNSTILE_SECRET_KEY` e `QUOTE_MAKE_WEBHOOK_URL` como segredos do
+Worker. Use a chave pública de teste em `PUBLIC_QUOTE_TURNSTILE_SITE_KEY` apenas
+em desenvolvimento. Um teste que acione o cenário ativo cria uma linha e
+envia e-mail, então identifique o pedido como teste.
+
+As instruções abaixo descrevem a integração anterior com FormSubmit.
+
 ## Fluxo preparado
 
 O POST nativo continua indo ao FormSubmit, com o CAPTCHA padrão e o honeypot
