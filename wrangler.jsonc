@@ -4,6 +4,13 @@
 	"account_id": "1fecd390f0753ab041e740c0d88d1d29",
 	"compatibility_date": "2026-09-04",
 	"main": "src/worker.ts",
+	"send_email": [
+		{
+			"name": "QUOTE_EMAIL",
+			"remote": true,
+			"allowed_sender_addresses": ["contato@yessproducoes.com.br"],
+		},
+	],
 	"assets": {
 		"directory": "./dist",
 		"binding": "ASSETS",

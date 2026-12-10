@@ -1,19 +1,56 @@
 # Formulário e controle de contatos
 
-## Fluxo com Cloudflare Turnstile
+## Fluxo atual
 
 O formulário envia o pedido para `POST /api/orcamento`. O Worker `website` valida
-os campos e o token do Turnstile antes de chamar o webhook do cenário
-[YESS - Pedidos de orçamento (Turnstile)](https://us2.make.com/3530931/scenarios/7379712).
-O cenário grava na planilha Yess Eventos, envia pelo Gmail para
-`contato@yessproducoes.com.br` e então confirma o envio ao Worker.
+os campos e o token do Turnstile, grava na aba Página1 da planilha Yess Eventos
+pela API do Google Sheets e envia a notificação pelo Cloudflare Email Sending.
+O remetente é `contato@yessproducoes.com.br` (YESS Orçamentos) e, se o visitante
+informar o e-mail, ele é usado em Responder para.
 
-Configure `TURNSTILE_SECRET_KEY` e `QUOTE_MAKE_WEBHOOK_URL` como segredos do
-Worker. Use a chave pública de teste em `PUBLIC_QUOTE_TURNSTILE_SITE_KEY` apenas
-em desenvolvimento. Um teste que acione o cenário ativo cria uma linha e
-envia e-mail, então identifique o pedido como teste.
+Os segredos do Worker são `TURNSTILE_SECRET_KEY`, `QUOTE_SHEETS_CREDENTIALS`,
+`QUOTE_SHEET_ID` e `QUOTE_EMAIL_RECIPIENTS`. O Google Cloud usa uma conta de
+serviço do projeto `yess-orcamentos-site`, compartilhada apenas na planilha.
+A lista de destinatários contém as caixas verificadas que recebem os
+encaminhamentos de `contato@` e `contato1@`. Se as caixas mudarem, atualize
+também `QUOTE_EMAIL_RECIPIENTS` na Cloudflare.
 
-As instruções abaixo descrevem a integração anterior com FormSubmit.
+Use a chave pública de teste em `PUBLIC_QUOTE_TURNSTILE_SITE_KEY` apenas em
+desenvolvimento. Identifique envios que usam a planilha ou as caixas reais como
+testes. Se o registro for gravado e o e-mail falhar, o Worker mantém a linha
+e registra a falha nos logs para evitar uma nova linha por reenvio.
+
+As instruções abaixo são históricas e descrevem a integração com FormSubmit e Make.
+
+## Envio real pelo ambiente local
+
+O `pnpm dev` simula o envio por padrão. Para gravar na planilha e enviar e-mail
+de verdade, use um arquivo `.env.local`, ignorado pelo Git, com estas variáveis:
+
+```dotenv
+QUOTE_LOCAL_DELIVERY=real
+PUBLIC_QUOTE_TURNSTILE_SITE_KEY=1x00000000000000000000AA
+TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA
+QUOTE_SHEETS_CREDENTIALS='{"client_email":"...","private_key":"..."}'
+QUOTE_SHEET_ID=...
+QUOTE_EMAIL_RECIPIENTS=...
+```
+
+Use as credenciais da conta de serviço autorizada na planilha e informe os
+destinatários que devem receber os testes. Entre no Wrangler com acesso à
+conta Cloudflare da YESS. Gere `dist` com `pnpm build` se o diretório ainda não
+existir. Depois, deixe estes comandos rodando em dois terminais:
+
+```sh
+pnpm exec wrangler dev --ip 127.0.0.1 --port 8790 --env-file .env.local
+pnpm dev
+```
+
+Abra `http://localhost:4321/contato/`. O Astro encaminha os pedidos ao Worker
+local, que usa a planilha indicada e a conexão remota de envio de e-mail da
+Cloudflare. As chaves de teste do Turnstile são aceitas pelo Worker em loopback.
+
+## Integração anterior com FormSubmit e Make
 
 ## Fluxo preparado
 

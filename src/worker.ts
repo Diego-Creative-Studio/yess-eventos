@@ -1,9 +1,14 @@
 import { quoteAudience } from './data/event-equipment'
+import { recordQuote, sendQuoteNotification, type QuoteEmail } from './lib/quote-delivery'
 
 interface Env {
 	ASSETS: { fetch(request: Request): Promise<Response> }
 	TURNSTILE_SECRET_KEY?: string
-	QUOTE_MAKE_WEBHOOK_URL?: string
+	QUOTE_SHEETS_CREDENTIALS?: string
+	QUOTE_SHEET_ID?: string
+	QUOTE_EMAIL_RECIPIENTS?: string
+	QUOTE_LOCAL_DELIVERY?: string
+	QUOTE_EMAIL?: QuoteEmail
 }
 
 const formPath = '/api/orcamento'
@@ -22,6 +27,7 @@ const fieldLimits = {
 	message: 3000,
 	source_page: 500,
 } as const
+export type Quote = Record<keyof typeof fieldLimits, string>
 
 function reply(status: number, message?: string, code?: string) {
 	return Response.json(
@@ -51,31 +57,39 @@ async function readForm(request: Request) {
 function readQuote(form: URLSearchParams) {
 	const quote = Object.fromEntries(
 		Object.keys(fieldLimits).map((field) => [field, form.get(field)?.trim() ?? '']),
-	) as Record<keyof typeof fieldLimits, string>
+	) as Quote
 	const eventDate = new Date(quote.date)
 	if (
 		Object.entries(fieldLimits).some(
 			([field, limit]) => quote[field as keyof typeof quote].length > limit,
 		)
 	) {
-		return null
+		return { error: 'Um dos campos excede o tamanho permitido. Reduza o texto e tente novamente.' }
 	}
 
+	if (!quote.name) return { error: 'Preencha o nome.' }
+	if (!quote.location) return { error: 'Preencha o município do evento.' }
+	if (!quote.services) return { error: 'Marque pelo menos um serviço.' }
+	if (!/^\d{10,15}$/.test(quote.phone.replace(/[\s()+.-]/g, ''))) {
+		return { error: 'Informe um número de WhatsApp com DDD. Exemplo: (11) 99999-0000.' }
+	}
+	if (quote.email && !/^[^\s@\p{Cc}]+@[^\s@\p{Cc}]+\.[^\s@\p{Cc}]+$/u.test(quote.email)) {
+		return { error: 'Informe um e-mail válido ou deixe esse campo em branco.' }
+	}
 	if (
-		!quote.name ||
-		!quote.location ||
-		!quote.services ||
-		!/^\d{10,15}$/.test(quote.phone.replace(/[\s()+.-]/g, '')) ||
-		(quote.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(quote.email)) ||
 		!/^\d{4}-\d{2}-\d{2}$/.test(quote.date) ||
 		!Number.isFinite(eventDate.valueOf()) ||
-		eventDate.toISOString().slice(0, 10) !== quote.date ||
-		!quoteAudience.includes(quote.audience) ||
-		!/^\/(?!\/)[^?#]*$/.test(quote.source_page)
-	)
-		return null
+		eventDate.toISOString().slice(0, 10) !== quote.date
+	) {
+		return { error: 'Selecione uma data válida para o evento.' }
+	}
+	if (!quoteAudience.includes(quote.audience))
+		return { error: 'Selecione a quantidade de pessoas.' }
+	if (!/^\/(?!\/)[^?#]*$/.test(quote.source_page)) {
+		return { error: 'Recarregue a página e tente enviar novamente.' }
+	}
 
-	return quote
+	return { quote }
 }
 
 async function submitQuote(request: Request, env: Env, url: URL) {
@@ -86,15 +100,34 @@ async function submitQuote(request: Request, env: Env, url: URL) {
 	}
 
 	const unavailable = 'Não foi possível confirmar o envio. Tente novamente em instantes.'
-	if (!env.TURNSTILE_SECRET_KEY || !env.QUOTE_MAKE_WEBHOOK_URL) return reply(503, unavailable)
+	const localTest =
+		env.TURNSTILE_SECRET_KEY === turnstileTestSecret &&
+		(url.hostname === 'localhost' || url.hostname === '127.0.0.1')
+	const simulateDelivery = localTest && env.QUOTE_LOCAL_DELIVERY !== 'real'
+	const recipients = [
+		...new Set(
+			env.QUOTE_EMAIL_RECIPIENTS?.split(',')
+				.map((email) => email.trim())
+				.filter(Boolean),
+		),
+	]
+	if (
+		!env.TURNSTILE_SECRET_KEY ||
+		!env.QUOTE_EMAIL ||
+		(!simulateDelivery &&
+			(!env.QUOTE_SHEETS_CREDENTIALS || !env.QUOTE_SHEET_ID || !recipients.length))
+	) {
+		return reply(503, unavailable)
+	}
 
 	let step = 'form'
 	try {
 		const form = await readForm(request)
 		if (!form) return reply(400, 'O pedido está incompleto ou excede o tamanho permitido.')
 		if (form.get('_honey')) return reply(400, 'Não foi possível validar o pedido.')
-		const quote = readQuote(form)
-		if (!quote) return reply(400, 'Confira os dados do pedido e tente novamente.')
+		const result = readQuote(form)
+		if (!result.quote) return reply(400, result.error)
+		const { quote } = result
 
 		const challengeMessage =
 			'Não foi possível confirmar a verificação de segurança. Tente novamente.'
@@ -114,9 +147,6 @@ async function submitQuote(request: Request, env: Env, url: URL) {
 			hostname?: string
 		}
 		// A resposta da chave de teste usa hostname e action fictícios.
-		const localTest =
-			env.TURNSTILE_SECRET_KEY === turnstileTestSecret &&
-			(url.hostname === 'localhost' || url.hostname === '127.0.0.1')
 		if (
 			challenge.success !== true ||
 			(!localTest && (challenge.action !== 'quote' || challenge.hostname !== url.hostname))
@@ -124,23 +154,28 @@ async function submitQuote(request: Request, env: Env, url: URL) {
 			return reply(403, challengeMessage)
 		}
 
-		step = 'delivery'
-		const deliveryUrl = URL.parse(env.QUOTE_MAKE_WEBHOOK_URL.trim())
-		if (!deliveryUrl || deliveryUrl.protocol !== 'https:') {
-			return reply(503, unavailable, 'delivery_config')
+		if (simulateDelivery) {
+			return reply(200, 'Teste local concluído. Sem envio de e-mail ou registro na planilha.')
 		}
-		const delivery = await fetch(deliveryUrl, {
-			method: 'POST',
-			headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-			body: JSON.stringify(quote),
-			redirect: 'manual',
-			signal: AbortSignal.timeout(18000),
-		})
-		if (!delivery.ok) return reply(502, unavailable, `delivery_http_${delivery.status}`)
-		const confirmation = (await delivery.json()) as { success?: boolean }
-		return confirmation?.success === true
-			? reply(200)
-			: reply(502, unavailable, 'delivery_unconfirmed')
+
+		if (!env.QUOTE_SHEETS_CREDENTIALS || !env.QUOTE_SHEET_ID) return reply(503, unavailable)
+		step = 'spreadsheet'
+		const range = await recordQuote(quote, env.QUOTE_SHEETS_CREDENTIALS, env.QUOTE_SHEET_ID)
+		try {
+			await sendQuoteNotification(quote, env.QUOTE_EMAIL, recipients)
+			return reply(200)
+		} catch (error) {
+			console.error(
+				'Quote recorded; email notification failed',
+				range,
+				error instanceof Error && 'code' in error ? error.code : 'unknown',
+			)
+			return reply(
+				200,
+				localTest ? 'Pedido registrado na planilha. O envio do e-mail falhou.' : undefined,
+				'notification_failed',
+			)
+		}
 	} catch (error) {
 		const kind = error instanceof Error ? error.name : 'unknown'
 		const detail =

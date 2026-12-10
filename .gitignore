@@ -14,6 +14,8 @@ pnpm-debug.log*
 
 # environment variables
 .env
+.env.local
+.dev.vars*
 .env.production
 
 # editors and operating systems

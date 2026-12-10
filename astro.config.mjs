@@ -7,6 +7,20 @@ import privacy from './src/data/privacy.json'
 
 const site = 'https://yessproducoes.com.br'
 
+/** @type {import('astro').AstroIntegration} */
+const localQuoteForm = {
+	name: 'yess-local-quote-form',
+	hooks: {
+		'astro:config:setup': ({ command, injectRoute }) => {
+			if (command !== 'dev') return
+			injectRoute({
+				pattern: '/api/orcamento',
+				entrypoint: new URL('./src/dev/quote-route.ts', import.meta.url),
+			})
+		},
+	},
+}
+
 export default defineConfig({
 	site,
 	trailingSlash: 'always',
@@ -51,6 +65,7 @@ export default defineConfig({
 		plugins: [tailwindcss()],
 	},
 	integrations: [
+		localQuoteForm,
 		alpinejs(),
 		sitemap({
 			filter: (page) => {

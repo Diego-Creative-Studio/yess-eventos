@@ -30,7 +30,7 @@ const hasDirectCoverage = isCoveredMunicipality(city)
 const needsConsultation = Boolean(city) && !hasDirectCoverage
 const turnstileSiteKey =
 	import.meta.env.PUBLIC_QUOTE_TURNSTILE_SITE_KEY ||
-	(import.meta.env.PROD ? '0x4AAAAAAGoObBsJGDIkK30l' : '')
+	(import.meta.env.PROD ? '0x4AAAAAAGoObBsJGDIkK30l' : '1x00000000000000000000AA')
 // Número com DDI e DDD, só dígitos (ex.: 5511999999999). Edite em src/data/site.json.
 const whatsapp = (import.meta.env.PUBLIC_WHATSAPP_NUMBER || site.whatsapp || '').replace(/\D/g, '')
 // Mensagem já começa com o contexto da página (serviço e local).
@@ -83,7 +83,7 @@ const labelClass = 'block text-sm font-semibold text-text-secondary'
 			</p>
 		</div>
 		<form
-			action="/api/orcamento"
+			action={import.meta.env.DEV ? '/api/orcamento/' : '/api/orcamento'}
 			method="post"
 			data-quote-form
 			class="relative z-10 mt-8 space-y-6"
@@ -115,6 +115,7 @@ const labelClass = 'block text-sm font-semibold text-text-secondary'
 						name="phone"
 						type="tel"
 						autocomplete="tel"
+						pattern={String.raw`(?:[\s\(\)\+\.\-]*[0-9]){10,15}[\s\(\)\+\.\-]*`}
 						required
 						maxlength="30"
 					/></label
@@ -309,7 +310,7 @@ const labelClass = 'block text-sm font-semibold text-text-secondary'
 <script>
 	import { consultationLabel, coverageNotice, isCoveredMunicipality } from '@/lib/service-coverage'
 
-	document.querySelectorAll<HTMLFormElement>('[data-quote-form]').forEach((form) => {
+	document.querySelectorAll<HTMLFormElement>('[data-quote-form]').forEach((form, index) => {
 		const params = new URLSearchParams(window.location.search)
 		const location = form.querySelector<HTMLInputElement>('input[name="location"]')
 		const venue = form.querySelector<HTMLInputElement>('input[name="event_venue"]')
@@ -392,6 +393,46 @@ const labelClass = 'block text-sm font-semibold text-text-secondary'
 		const submitButton = form.querySelector<HTMLButtonElement>('[data-quote-submit]')
 		const status = form.querySelector<HTMLElement>('[data-quote-status]')
 		const challenge = form.querySelector<HTMLElement>('.cf-turnstile')
+		const requiredMessages: Record<string, string> = {
+			name: 'Preencha o nome.',
+			phone: 'Preencha o WhatsApp com DDD.',
+			date: 'Selecione a data do evento.',
+			audience: 'Selecione a quantidade de pessoas.',
+			location: 'Preencha o município do evento.',
+		}
+		form
+			.querySelectorAll<HTMLInputElement | HTMLSelectElement>(
+				'input[required], select[required], input[type="email"]',
+			)
+			.forEach((field) => {
+				const message = document.createElement('span')
+				message.id = `orcamento-${index}-${field.name}-erro`
+				message.className = 'mt-2 block text-sm font-semibold text-red-400 empty:hidden'
+				message.setAttribute('aria-live', 'polite')
+				field.after(message)
+				field.setAttribute(
+					'aria-describedby',
+					[field.getAttribute('aria-describedby'), message.id].filter(Boolean).join(' '),
+				)
+				field.addEventListener('invalid', () => {
+					const feedback = field.validity.valueMissing
+						? requiredMessages[field.name]
+						: {
+								phone: 'Informe um WhatsApp com DDD. Exemplo: (11) 99999-0000.',
+								email: 'Informe um e-mail válido ou deixe esse campo em branco.',
+								date: 'Selecione uma data válida a partir de hoje.',
+							}[field.name]
+					field.setAttribute('aria-invalid', 'true')
+					message.textContent = feedback || field.validationMessage
+					if (status) status.textContent = 'Corrija os campos indicados para enviar o pedido.'
+				})
+				const clearError = () => {
+					field.removeAttribute('aria-invalid')
+					message.textContent = ''
+				}
+				field.addEventListener('input', clearError)
+				field.addEventListener('change', clearError)
+			})
 		let sending = false
 		form.addEventListener('submit', async (event) => {
 			event.preventDefault()
@@ -436,7 +477,8 @@ const labelClass = 'block text-sm font-semibold text-text-secondary'
 
 				form.reset()
 				updateContactOptions()
-				status.textContent = 'Pedido enviado! A equipe da YESS vai entrar em contato.'
+				status.textContent =
+					result.message || 'Pedido enviado! A equipe da YESS vai entrar em contato.'
 			} catch {
 				status.textContent = 'Não foi possível confirmar o envio. Tente novamente em instantes.'
 			} finally {
