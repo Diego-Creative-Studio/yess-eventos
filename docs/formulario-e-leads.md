@@ -10,31 +10,15 @@ Este guia mostra como receber mensagens, salvar uma cópia no Google Sheets e av
 4. Após confirmar a gravação, o Worker envia o aviso por Cloudflare Email Sending. Quem clicar em **Responder** encontrará o endereço do visitante.
 5. A página confirma o registro. Se apenas o e-mail falhar, a linha continua salva. Veja o diagnóstico no fim do guia.
 
-**Antes de começar**, tenha acesso à conta Cloudflare, ao DNS do domínio e a um projeto do Google Cloud com permissão para criar uma conta de serviço. Para testar a demonstração, basta ter Node.js 22.12 ou superior, pnpm e acesso à internet.
+**Antes de começar**, tenha acesso à conta Cloudflare, ao DNS do domínio e a um projeto do Google Cloud com permissão para criar uma conta de serviço. Os comandos usam Node.js e pnpm. Os nomes de arquivos e variáveis são sugestões para implementar o fluxo no seu projeto.
 
 **Custo do e-mail.** O [plano Workers Free](https://developers.cloudflare.com/email-service/platform/pricing/) permite enviar gratuitamente para os destinos verificados na conta. Uma confirmação automática para endereços arbitrários de visitantes exigiria outro plano ou provedor. Considere também as cotas dos serviços e o custo do domínio.
 
-## 1. Testar o exemplo e escolher a integração
+## 1. Definir onde a API vai rodar
 
-Extraia o ZIP em uma pasta separada e abra o terminal nela.
+Reserve `POST /api/contato` na mesma origem do formulário. Se o site já usa Workers, adicione a rota ao handler existente. Caso contrário, crie um Worker exclusivo para esse caminho. O restante do site pode continuar no servidor atual. O passo 7 detalha o roteamento.
 
-```sh
-pnpm install --ignore-scripts
-pnpm dev
-```
-
-Abra `http://127.0.0.1:8787/`. Preencha os campos com dados fictícios e envie. A mensagem **Teste local concluído** confirma que o Worker aceitou os dados e validou o token com as [chaves de teste](https://developers.cloudflare.com/turnstile/troubleshooting/testing/). A simulação não grava na planilha nem envia e-mail. Encerre com Ctrl+C.
-
-### Qual caminho seguir
-
-| Situação                                                | Como integrar                                                                                                                                                                   |
-| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Site HTML, WordPress ou outro CMS                       | Incorpore o formulário e o script de `public/index.html` na página desejada. Se o editor remover scripts, carregue o JavaScript pelo tema ou pelo mecanismo de scripts do site. |
-| Astro, React, Vue, Next.js ou outro framework           | Use os campos e a lógica de envio no componente. Em páginas com navegação interna, inicialize o widget após montar o formulário e remova os listeners ao desmontar.             |
-| Site novo ou teste isolado                              | O Worker do exemplo também serve a página de `public/`. Publique em um hostname de teste próprio.                                                                               |
-| Site existente sem acesso ao DNS nem à rota do servidor | É necessário obter acesso para configurar a rota ou adaptar o backend. O exemplo rejeita envios diretos entre origens diferentes.                                               |
-
-O comando `pnpm dev` usa `wrangler.local.json`. A publicação usa `wrangler.json`. Guarde o projeto do Worker em pasta própria, mesmo que o site use outra linguagem.
+Em uma pasta nova para o Worker, execute `pnpm init` e `pnpm add -D wrangler`. Crie `src/worker.ts` para o handler e `wrangler.json` para a configuração do passo 5. No frontend, mantenha o formulário do próprio site e adapte os campos do passo 3.
 
 ## 2. Criar a planilha e liberar a gravação
 
@@ -49,18 +33,58 @@ O comando `pnpm dev` usa `wrangler.local.json`. A publicação usa `wrangler.jso
 Recebido em	Nome	Telefone	E-mail	Mensagem	Página	Status
 ```
 
-O Worker chama [values.append](https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets.values/append) em `'Contatos'!A:G`. O modo `RAW` preserva texto e evita interpretar a mensagem como fórmula. A data usa o fuso `America/Sao_Paulo`. Para mudar o fuso, a aba ou a ordem das colunas, ajuste `src/lib/contact-delivery.ts`.
+O Worker chama [values.append](https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets.values/append) em `'Contatos'!A:G`. O modo `RAW` preserva texto e evita interpretar a mensagem como fórmula. A data usa o fuso `America/Sao_Paulo`. A ordem do array enviado define a coluna de cada valor.
+
+### Autenticação e gravação no Worker
+
+Leia `client_email` e `private_key` de `JSON.parse(env.CONTACT_SHEETS_CREDENTIALS)`. Siga o [fluxo OAuth 2.0 para contas de serviço](https://developers.google.com/identity/protocols/oauth2/service-account#authorizingrequests).
+
+1. Assine um JWT com RS256 usando a chave privada PKCS#8. Use `iss = client_email`, `scope = https://www.googleapis.com/auth/spreadsheets`, `aud = https://oauth2.googleapis.com/token`, `iat` em segundos Unix e `exp = iat + 300`.
+2. Envie um POST para a URL de `aud` com `URLSearchParams` contendo `grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer` e `assertion` com o JWT assinado. Extraia `access_token` após conferir o status.
+3. Use o token para gravar a linha. No trecho abaixo, `c` contém os campos já validados pelo Worker.
+
+```ts
+const range = encodeURIComponent("'Contatos'!A:G")
+const url = `https://sheets.googleapis.com/v4/spreadsheets/${env.CONTACT_SHEET_ID}/values/${range}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`
+const received = new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })
+const response = await fetch(url, {
+	method: 'POST',
+	headers: { Authorization: `Bearer ${access_token}`, 'Content-Type': 'application/json' },
+	body: JSON.stringify({
+		values: [[received, c.name, c.phone || '', c.email, c.message, c.source_page, 'Novo']],
+	}),
+})
+if (!response.ok) throw new Error('GoogleSheetsError')
+const { updates } = (await response.json()) as { updates?: { updatedRows?: number } }
+if (updates?.updatedRows !== 1) throw new Error('UnconfirmedWrite')
+```
 
 ## 3. Configurar o Turnstile
 
 1. No painel da Cloudflare, abra **Turnstile**, crie um widget gerenciado e cadastre os hostnames que realmente servirão o formulário, incluindo o de homologação se houver.
-2. Substitua `SUA_CHAVE_PUBLICA` no script de `public/index.html` pela **site key**. Guarde a **secret key** para o Worker. Use o par do mesmo widget. O exemplo usa chaves públicas de teste apenas em desenvolvimento.
+2. Substitua `SUA_CHAVE_PUBLICA` no trecho abaixo pela **site key**. Guarde a **secret key** para o Worker. Use o par do mesmo widget. O exemplo usa chaves públicas de teste apenas em desenvolvimento.
 3. No formulário, carregue `https://challenges.cloudflare.com/turnstile/v0/api.js` uma vez e inclua o widget dentro do form com `data-action="contact"`. O script preenche `cf-turnstile-response`. Se houver CSP, permita o domínio do Turnstile em scripts e frames.
 4. O Worker consulta [Siteverify](https://developers.cloudflare.com/turnstile/get-started/server-side-validation/) e em produção confere sucesso, ação e hostname. O token dura até cinco minutos e é de uso único. Renove o widget depois de cada tentativa enviada.
 
 ### Ligar um formulário existente
 
-Copie a seção `<form>` e o script de `public/index.html` ou adapte o seu formulário. Dê um ID exclusivo ao formulário se houver outros na página e troque `document.querySelector('form')` pelo seletor desse ID. Se o site já carrega o Turnstile, reutilize a biblioteca e renderize o widget uma única vez.
+Inclua o widget no formulário e carregue a biblioteca uma vez por página. O atributo `name` de cada campo deve seguir a tabela abaixo.
+
+```html
+<div class="cf-turnstile" data-sitekey="SUA_CHAVE_PUBLICA" data-action="contact"></div>
+<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+```
+
+No evento `submit`, use `event.preventDefault()` e envie os dados do formulário. O trecho assume campos de texto e um único widget.
+
+```js
+const body = new URLSearchParams(new FormData(form))
+body.set('source_page', location.pathname)
+const response = await fetch('/api/contato', { method: 'POST', body })
+const result = await response.json()
+```
+
+Trate falhas de rede, limpe o formulário apenas após confirmar `response.ok && result.success` e execute `window.turnstile?.reset()` em `finally`.
 
 | Nome enviado            | Regra do exemplo                                                                 |
 | ----------------------- | -------------------------------------------------------------------------------- |
@@ -74,13 +98,13 @@ Copie a seção `<form>` e o script de `public/index.html` ou adapte o seu formu
 
 O envio usa `fetch` com `URLSearchParams`, que define o formato `application/x-www-form-urlencoded`. O Worker limita o corpo a 64.000 bytes. Espere a resposta antes de liberar outro envio. Exiba `message` com `textContent` e preserve os campos se ocorrer um erro.
 
-**Para acrescentar um campo**, por exemplo `empresa`, inclua o input, defina seu limite e validação em `fieldLimits` e `readContact` de `src/worker.ts`. Em `src/lib/contact-delivery.ts`, acrescente o valor ao fim da linha de `recordContact`, mude o intervalo para A:H e inclua o dado em `sendContactNotification`. Adicione o título em H1 na planilha. Revise o aviso de privacidade e restrinja o acesso aos dados.
+**Para acrescentar um campo**, inclua o input, valide no servidor e ajuste a linha do Sheets, o cabeçalho, o intervalo e o corpo do e-mail. Revise o aviso de privacidade e restrinja o acesso aos dados.
 
 ## 4. Preparar o e-mail profissional
 
 1. Na conta do domínio, abra **Email Service → Email Sending**. Configure o [domínio de envio](https://developers.cloudflare.com/email-service/get-started/send-emails/), aplique os registros DNS indicados e aguarde a validação. Preserve os registros de recebimento do provedor atual.
 2. Em [Destination Addresses](https://developers.cloudflare.com/email-service/configuration/destination-addresses/), adicione cada caixa final autorizada a receber mensagens. Cada responsável precisa abrir o link recebido. Confira se todas aparecem verificadas.
-3. Troque `contato@example.com` no `wrangler.json` e no `from.email` de `src/lib/contact-delivery.ts` pelo mesmo remetente do domínio configurado. Personalize nome e assunto.
+3. Troque `contato@example.com` no `wrangler.json` e no `from.email` do Worker pelo mesmo remetente do domínio configurado. Personalize nome e assunto.
 4. Em `CONTACT_EMAIL_RECIPIENTS`, informe as caixas finais verificadas, separadas por vírgula, por exemplo `vendas@example.net,equipe@example.org`. Substitua os exemplos. Todos aparecem em **Para** e recebem os dados do visitante. Retire o desenvolvedor após os testes se ele não precisar manter acesso.
 
 | Campo          | Função                                                                                     |
@@ -94,30 +118,18 @@ O envio usa `fetch` com `URLSearchParams`, que define o formato `application/x-w
 
 ## 5. Configurar o Worker e separar as chaves
 
-Escolha um nome exclusivo para o novo Worker. O exemplo omite o ID da conta. Verifique a conta ativa com `pnpm exec wrangler whoami` antes de publicar. Se houver mais de uma, defina `account_id` do cliente no Wrangler.
+Para um Worker exclusivo da API, use a configuração abaixo em `wrangler.json`. Escolha um nome exclusivo e defina `account_id` se gerenciar várias contas.
 
 ```json
 {
 	"name": "contato-exemplo",
 	"main": "src/worker.ts",
 	"compatibility_date": "2026-09-04",
-	"send_email": [
-		{
-			"name": "CONTACT_EMAIL",
-			"remote": true,
-			"allowed_sender_addresses": ["contato@example.com"]
-		}
-	],
-	"assets": {
-		"directory": "./public",
-		"binding": "ASSETS",
-
-		"run_worker_first": ["/api/contato"]
-	}
+	"send_email": [{ "name": "CONTACT_EMAIL", "allowed_sender_addresses": ["contato@example.com"] }]
 }
 ```
 
-`CONTACT_EMAIL` é a conexão nativa de envio. A opção `remote` permite usá-la de verdade no Wrangler local. `ASSETS` serve a página de demonstração.
+O binding `CONTACT_EMAIL` disponibiliza o método `send` no Worker.
 
 | Nome                         | Onde configurar    | Conteúdo                                                                 |
 | ---------------------------- | ------------------ | ------------------------------------------------------------------------ |
@@ -134,14 +146,42 @@ Get-Content -Raw -LiteralPath 'C:\seguro\conta.json' | ConvertFrom-Json |
   Select-Object client_email, private_key | ConvertTo-Json -Compress | Set-Clipboard
 ```
 
-Mantenha o arquivo original, os secrets e as cópias locais fora do Git e do ZIP. Só a site key é pública. Nunca coloque o JSON do Google no JavaScript do navegador.
+Mantenha o arquivo original, os secrets e as cópias locais fora do Git e dos arquivos públicos. Só a site key é pública. Nunca coloque o JSON do Google no JavaScript do navegador.
+
+### Ordem das operações em `src/worker.ts`
+
+No método `fetch(request, env)`, siga esta sequência.
+
+1. Confira caminho, método POST, origem autorizada e Content-Type. Limite o corpo durante a leitura a 64.000 bytes e valide os campos do passo 3. Rejeite quebras de linha e caracteres de controle no e-mail.
+2. Envie a Siteverify um POST com `new URLSearchParams({ secret: env.TURNSTILE_SECRET_KEY, response: token })`. Extraia `token` do campo `cf-turnstile-response`. Exija `success === true`, ação `contact` e hostname autorizado. Em caso de falha de validação, retorne 403 antes de gravar.
+3. Execute a gravação do passo 2. Trate falhas do Google separadamente e registre a etapa, sem dados pessoais ou segredos.
+4. Com a linha confirmada, execute o envio abaixo. Os destinatários vêm exclusivamente da configuração do servidor.
+
+```ts
+try {
+	const to = env.CONTACT_EMAIL_RECIPIENTS.split(',')
+		.map((s: string) => s.trim())
+		.filter(Boolean)
+	await env.CONTACT_EMAIL.send({
+		from: { name: 'Contato do site', email: 'contato@example.com' },
+		to,
+		replyTo: c.email,
+		subject: 'Novo contato pelo site',
+		text: [c.name, c.email, c.phone, c.message, c.source_page].filter(Boolean).join('\n'),
+	})
+	return Response.json({ success: true })
+} catch {
+	console.error('Contact recorded; email notification failed')
+	return Response.json({ success: true, code: 'notification_failed' })
+}
+```
 
 ## 6. Publicar em homologação
 
 1. Personalize o nome do Worker em `wrangler.json`. Use o mesmo nome ao criar o Worker de teste no painel da Cloudflare. Mantenha o domínio principal intacto.
 2. Abra **Workers & Pages → seu Worker → Settings → Variables and Secrets**. Cadastre os quatro valores indicados como **Secret** no passo 5. Aplique as mudanças. [Documentação dos secrets](https://developers.cloudflare.com/workers/configuration/secrets/)
 3. Para homologação, use uma planilha de testes e uma caixa verificada da equipe. Substitua o remetente de exemplo e a chave pública. Autorize o hostname de teste no Turnstile.
-4. No diretório do Worker, autentique-se e confira a conta, o nome do Worker e as conexões `ASSETS` e `CONTACT_EMAIL`.
+4. No diretório do Worker, autentique-se e confira a conta, o nome do Worker e o binding `CONTACT_EMAIL`.
 
 ```sh
 pnpm exec wrangler login
@@ -149,7 +189,7 @@ pnpm exec wrangler whoami
 pnpm exec wrangler deploy --dry-run
 ```
 
-5. Para publicar o exemplo no Worker de teste, execute `pnpm exec wrangler deploy`. Use o endereço de teste autorizado no passo anterior. Envie uma mensagem identificada como TESTE e faça as verificações do passo 8.
+5. Para publicar a API de teste, execute `pnpm exec wrangler deploy`. Configure a rota do passo 7 no domínio de homologação e abra o formulário nesse domínio. Envie uma mensagem identificada como TESTE e faça as verificações do passo 8.
 
 ## 7. Integrar ao domínio de produção
 
@@ -158,7 +198,7 @@ pnpm exec wrangler deploy --dry-run
 1. Prepare o Worker de produção com nome próprio, os quatro secrets, o domínio de envio e as caixas corretas. Publique o código nele seguindo o passo 6. Confira se o hostname do site passa pelo proxy da Cloudflare.
 2. Em **Workers & Pages → seu Worker → Settings → Domains & Routes**, adicione uma **Route** na zona do site, por exemplo `www.example.com/api/contato`. Substitua o domínio pelo real. Se o formulário também funcionar sem `www`, configure a rota correspondente. Use o caminho exato, sem barra final, e verifique se já existe outro Worker responsável por ele.
 3. Publique o formulário no site atual. A página e a API devem usar o mesmo protocolo, domínio e porta. No navegador, abra **Rede** e confirme que o POST chega a `/api/contato` sem redirecionamento.
-4. Evite associar o domínio inteiro à demonstração. Para voltar atrás, restaure o formulário anterior e remova somente a rota que você adicionou.
+4. Evite associar o domínio inteiro ao Worker exclusivo da API. Para voltar atrás, restaure o formulário anterior e remova somente a rota que você adicionou.
 
 **Site já servido por um Worker.** Integre o tratamento de `/api/contato` ao método `fetch` existente e preserve as demais rotas. Mescle o bloco `send_email`, os secrets e, se usar assets, a prioridade do caminho em `run_worker_first`. Mantenha o diretório de arquivos do site.
 
@@ -183,7 +223,7 @@ pnpm exec wrangler deploy --dry-run
 | 403                          | Verifique origem, hostname, ação `contact`, par de chaves e token novo.                                                                                                                      |
 | 404 ou 415                   | Confira barra final da rota, `run_worker_first` e envio por URLSearchParams.                                                                                                                 |
 | 503                          | Confira os quatro secrets e a conexão `CONTACT_EMAIL`.                                                                                                                                       |
-| 502                          | Nos logs do Worker, procure `Contact submission failed`. Em `spreadsheet`, confira API, JSON, permissão de Editor, ID e nome da aba. Confira a planilha antes de repetir após um timeout.    |
+| 502                          | Nos logs do Worker, identifique a etapa que falhou. Para erros de gravação, confira API, JSON, permissão de Editor, ID e nome da aba. Confira a planilha antes de repetir após um timeout.   |
 | Linha salva e e-mail ausente | Procure `notification_failed` no JSON e `Contact recorded; email notification failed` nos logs. Confira os destinos verificados, o secret ativo, o remetente e **Email Sending → Activity**. |
 
 HTTP 200 pode significar que só a planilha foi atualizada. A interface de produção confirma o contato mesmo se a notificação falhar. Não há reenvio automático nem proteção contra todos os reenvios duplicados. Use a linha salva para acompanhar o contato. Um evento `delivered` indica aceitação pelo servidor de destino, sem garantir a pasta de entrada. Consulte o histórico de Routing apenas para mensagens encaminhadas pelo endereço público.
